@@ -509,6 +509,7 @@ type swing struct {
 	ProfitMinPct        *float64     `json:"profit_min_pct"`
 	OscStatus           *oscStatus   `json:"osc_status,omitempty"`
 	fwStartTS           int64        // framework start (first deepest touch), not serialized
+	fwFarTS             int64        // orange-dot bar (path extreme), 0 = none, not serialized
 }
 
 // swingState: port of swing_state_from_bars + _mode_swing (display fields).
@@ -620,6 +621,24 @@ func swingState(bars []bar, fib fibResult, generatedAt string) *swing {
 	for _, b := range pathBars {
 		path = append(path, [2]float64{float64(b.TS), math.Round(b.Close*100) / 100})
 	}
+	// Orange dot: same rule as fib.html svgPathChart — extreme close
+	// in path toward the farthest level, only when it moved off the
+	// framework level. Computed on the (possibly downsampled) path
+	// so the RK dot is the exact same bar as the path chart's.
+	var fwFarTS int64
+	if farthestPrice != fwPrice && len(path) > 0 {
+		ext, extTS := path[0][1], int64(path[0][0])
+		for _, pt := range path[1:] {
+			if farthestPrice > fwPrice {
+				if pt[1] > ext {
+					ext, extTS = pt[1], int64(pt[0])
+				}
+			} else if pt[1] < ext {
+				ext, extTS = pt[1], int64(pt[0])
+			}
+		}
+		fwFarTS = extTS
+	}
 	// Touch price/time: live if price is touching the deepest level now.
 	touchPrice, touchTime := fwPrice, iso(deepestTouchTS)
 	for _, name := range detectTouches(fib) {
@@ -639,6 +658,7 @@ func swingState(bars []bar, fib fibResult, generatedAt string) *swing {
 		MovementDesc:        fmt.Sprintf("从 %s 出发，%s，现价在 %s 附近", deepest, moveClause, nearest),
 		Path:                path,
 		fwStartTS:           deepestTouchTS,
+		fwFarTS:             fwFarTS,
 		MaxTarget:           p236,
 		CurrentPrice:        fib.Price,
 	}
@@ -935,10 +955,11 @@ func scanSymbol(dir, symbol, generatedAt string, cfg appConfig) (symEntry, strin
 			}
 			te.Swing = sw
 			te.SwingConfirmed = sw
-			// Blue dot on the 白线·月湾 chart at the framework
-			// start, corresponding to the path chart's blue dot.
+			// Blue/orange dots on the 白线·月湾 chart at the
+			// framework start / farthest bar, corresponding to
+			// the path chart's blue/orange dots.
 			if sw != nil {
-				annotateFwStart(te.RadiusKeltner, bars, sw.fwStartTS)
+				annotateFwDots(te.RadiusKeltner, bars, sw.fwStartTS, sw.fwFarTS)
 			}
 		}
 		entry.Timeframes = append(entry.Timeframes, te)
