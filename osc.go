@@ -21,7 +21,7 @@ func isNaN(x float64) bool { return math.IsNaN(x) }
 func round2(v float64) float64 { return math.RoundToEven(v*100) / 100 }
 
 func round2Ptr(v float64) *float64 {
-	if isNaN(v) {
+	if isNaN(v) || math.IsInf(v, 0) {
 		return nil
 	}
 	r := round2(v)
