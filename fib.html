@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Fib 扫描看板</title>
+<style>
+:root {
+  --bg: #f8f9fa; --surface: #ffffff; --border: #dadce0; --border-soft: #e8eaed;
+  --text: #202124; --muted: #5f6368; --faint: #80868b;
+  --accent: #1a73e8; --accent-text: #ffffff; --green: #188038; --red: #d93025;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131314; --surface: #1e1f20; --border: #3c4043; --border-soft: #2f3134;
+    --text: #e8eaed; --muted: #9aa0a6; --faint: #80868b;
+    --accent: #1a73e8; --accent-text: #ffffff; --green: #81c995; --red: #f28b82;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 16px; position: sticky; top: 0; z-index: 10; }
+.header-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; max-width: 1100px; margin: 0 auto; }
+h1 { font-size: 18px; margin: 0; }
+#btn-refresh { margin-left: auto; font-size: 14px; min-height: 36px; padding: 6px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer; }
+#btn-refresh:disabled { opacity: .5; cursor: default; }
+.meta { font-size: 12px; color: var(--muted); margin-top: 8px; max-width: 1100px; margin-left: auto; margin-right: auto; }
+.meta span { margin-right: 12px; }
+.meta .err { color: var(--red); }
+.settings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 1100px; margin: 10px auto 0; font-size: 13px; }
+#source-select, #mode-select { min-height: 32px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-size: 14px; }
+.pause { display: flex; gap: 10px; align-items: center; }
+.pause label { display: flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
+.pause input { width: 15px; height: 15px; cursor: pointer; }
+#coin-select { min-height: 32px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-size: 14px; max-width: 150px; }
+.coin-add { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.coin-add input { width: 90px; min-height: 32px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; text-transform: uppercase; }
+.coin-add button { min-height: 32px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer; }
+.coin-add button:disabled { opacity: .5; cursor: default; }
+.settings-msg { font-size: 12px; color: var(--muted); max-width: 1100px; margin: 6px auto 0; }
+.settings-msg.err { color: var(--red); }
+.coin-del { margin-left: 8px; font-size: 12px; min-height: 26px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; }
+main { padding: 12px 16px 32px; max-width: 1100px; margin: 0 auto; }
+.coin { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 16px; scroll-margin-top: 170px; }
+.coin-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-bottom: 10px; }
+.coin-sym { font-size: 18px; font-weight: 700; }
+.coin-inst { font-size: 13px; color: var(--muted); }
+.coin-price { font-size: 16px; font-weight: 700; margin-left: auto; }
+.coin-err { color: var(--red); font-size: 14px; padding: 8px 0; }
+.judge { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
+.judge-title { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.judge-line { font-size: 14px; line-height: 1.7; }
+.tf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+@media (max-width: 360px) { .tf-grid { grid-template-columns: 1fr; } }
+.tf-card { border: 1px solid #5f6368; border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+.tf-name { font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+.tf-sym { flex: 1; text-align: center; }
+.tf-trend { font-size: 13px; font-weight: 700; }
+.tf-trend.up { color: #188038; }
+.tf-trend.down { color: #d93025; }
+.fw-line { font-size: 16px; margin-bottom: 4px; }
+.profit { font-size: 13px; margin-bottom: 4px; }
+.touch { font-size: 13px; color: var(--green); margin-bottom: 6px; }
+.tf-empty { font-size: 15px; color: var(--faint); padding: 6px 0; }
+.tf-note { font-size: 12px; color: var(--faint); }
+.path-chart { width: 100%; height: 120px; display: block; margin: 4px 0; }
+.rk-chart { width: 100%; height: 120px; display: block; margin: 2px 0 4px; background: #131722; border-radius: 4px; }
+.rk-label { font-size: 12px; color: var(--faint); margin-top: 6px; }
+.osc-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; border-top: 1px solid var(--border-soft); padding-top: 8px; margin-top: 4px; }
+.osc-sep { color: var(--border); }
+.osc-badge { color: #fff; border-radius: 4px; padding: 1px 6px; font-weight: 700; }
+footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; font-size: 12px; color: var(--faint); }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-row">
+    <h1>Fib 扫描看板</h1>
+    <button id="btn-refresh" type="button">刷新</button>
+  </div>
+  <div class="meta"><span id="last-updated">正在加载…</span><span id="source-line"></span><span id="status-line"></span></div>
+  <div class="settings">
+    <span>数据源</span>
+    <select id="source-select">
+      <option value="okx-swap">OKX 永续</option>
+      <option value="okx-spot">OKX 现货</option>
+      <option value="binance-swap">Binance 永续</option>
+      <option value="binance-spot">Binance 现货</option>
+      <option value="us-stock">美股</option>
+      <option value="cn-stock">A股</option>
+    </select>
+    <span>模式</span>
+    <select id="mode-select">
+      <option value="live">实时（比图表快）</option>
+      <option value="confirmed">确认（跟图表同步）</option>
+    </select>
+    <span class="pause"><label><input type="checkbox" id="ck-live" checked> 实时</label><label><input type="checkbox" id="ck-conf" checked> 确认</label></span>
+    <span>定位</span>
+    <select id="coin-select">
+      <option value="">选币种…</option>
+    </select>
+    <span class="coin-add"><input id="coin-input" type="text" placeholder="加币 如 SOL" maxlength="12" autocomplete="off"><button id="btn-addcoin" type="button">添加</button></span>
+  </div>
+  <div class="settings-msg" id="settings-msg"></div>
+</header>
+<main id="board"><div class="coin-err">正在读取快照…</div></main>
+<footer>1d 数据与图上可能有出入，以图上为准。框架只看 78.6% / 61.8% / 50% 三档，盈利空间写死：最大到 23.6%，最小到第一反弹目标。</footer>
+<script>
+"use strict";
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;");
+}
+function fmtPct(p) {
+  if (p === null || p === undefined || Number.isNaN(p)) return "—";
+  return (p * 100).toFixed(2) + "%";
+}
+function fmtPrice(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function pad2(n) { return String(n).padStart(2, "0"); }
+function fmtTime(d) {
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+    pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+}
+function fmtClock(iso) {
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+}
+
+function svgPathChart(sw) {
+  var path = sw.path || [];
+  var levels = sw.levels || [];
+  if (!path.length) return "";
+  var W = 320, H = 120, PL = 4, PR = 4, PT = 8, PB = 8;
+  var ymin = Infinity, ymax = -Infinity, i, lv, pt;
+  for (i = 0; i < levels.length; i++) { lv = levels[i]; if (lv.price < ymin) ymin = lv.price; if (lv.price > ymax) ymax = lv.price; }
+  for (i = 0; i < path.length; i++) { pt = path[i]; if (pt[1] < ymin) ymin = pt[1]; if (pt[1] > ymax) ymax = pt[1]; }
+  if (!(ymax > ymin)) { ymax = ymin + 1; }
+  var pad = (ymax - ymin) * 0.06;
+  ymin -= pad; ymax += pad;
+  var n = path.length;
+  function X(i) { return n === 1 ? W / 2 : PL + i * (W - PL - PR) / (n - 1); }
+  function Y(p) { return PT + (ymax - p) / (ymax - ymin) * (H - PT - PB); }
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="path-chart" preserveAspectRatio="none" aria-hidden="true">';
+  for (i = 0; i < levels.length; i++) {
+    lv = levels[i];
+    var y = Y(lv.price).toFixed(1);
+    var isFw = lv.name === sw.deepest_level;
+    s += '<line x1="0" y1="' + y + '" x2="' + W + '" y2="' + y + '" stroke="' +
+      (isFw ? "#188038" : "#dadce0") + '" stroke-width="' + (isFw ? 1.2 : 0.7) + '" stroke-dasharray="4 3"/>';
+    s += '<text x="2" y="' + (parseFloat(y) - 2).toFixed(1) + '" text-anchor="start" font-size="8" fill="' +
+      (isFw ? "#188038" : "#9aa0a6") + '">' + esc(lv.name) + '</text>';
+  }
+  var pts = path.map(function (p, i) { return X(i).toFixed(1) + "," + Y(p[1]).toFixed(1); }).join(" ");
+  s += '<polyline points="' + pts + '" fill="none" stroke="#1a73e8" stroke-width="1.5"/>';
+  s += '<circle cx="' + X(0).toFixed(1) + '" cy="' + Y(path[0][1]).toFixed(1) + '" r="3" fill="#1a73e8"/>';
+  var fwPrice = sw.deepest_level_price, farPrice = sw.farthest_level_price;
+  if (farPrice !== undefined && fwPrice !== undefined && farPrice !== fwPrice) {
+    var idx = 0, ext = path[0][1];
+    for (i = 1; i < n; i++) {
+      if (farPrice > fwPrice ? path[i][1] > ext : path[i][1] < ext) { ext = path[i][1]; idx = i; }
+    }
+    s += '<circle cx="' + X(idx).toFixed(1) + '" cy="' + Y(ext).toFixed(1) + '" r="3" fill="#f29900"/>';
+  }
+  s += '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(path[n - 1][1]).toFixed(1) + '" r="3" fill="#d93025"/>';
+  s += "</svg>";
+  return s;
+}
+
+function oscRowHtml(osc) {
+  if (!osc) return "";
+  function badge(txt, color) {
+    return '<span class="osc-badge" style="background:' + color + '">' + esc(txt) + "</span>";
+  }
+  var sigHtml = '<span class="osc-item">震荡波 <b style="color:' + osc.sig_color + '">' +
+    osc.sig.toFixed(2) + " " + esc(osc.sig_state) + "</b></span>";
+  var rsiHtml = '<span class="osc-item">RSI 均线 <b style="color:' + osc.rsi_color + '">' +
+    osc.rsi_ma.toFixed(2) + " " + esc(osc.rsi_state) + "</b></span>";
+  var flowInner = osc.flow_badge
+    ? badge(osc.flow_state, osc.flow_color)
+    : '<b style="color:' + osc.flow_color + '">' + esc(osc.flow_state) + "</b>";
+  var flowHtml = '<span class="osc-item">资金流 ' + flowInner + "</span>";
+  return '<div class="osc-row">' + sigHtml + '<span class="osc-sep">|</span>' +
+    rsiHtml + '<span class="osc-sep">|</span>' + flowHtml + "</div>";
+}
+
+// 白线+月湾快照 (Liu 2026-12-04, v4 demo approved): Keltner basis
+// (white line, solid) + Radius band (moon bay, 4-layer gradient fill)
+// + close-price line + current-price dot. Same geometry as the v4 demo
+// (demo-white-moon-v4.html). Renders for EVERY timeframe that has a
+// radius_keltner field in the snapshot, framework or not.
+function rkSnapshotHtml(rk) {
+  if (!rk || !rk.closes || !rk.closes.length) return "";
+  var basis = rk.basis || [], sband = rk.sband || [], band1 = rk.band1 || [],
+      closes = rk.closes || [], trend = rk.trend || [];
+  var n = closes.length;
+  var W = 320, H = 120, PL = 4, PR = 4, PT = 8, PB = 8;
+  var ymin = Infinity, ymax = -Infinity, i, k, v;
+  function scan(arr) {
+    for (k = 0; k < arr.length; k++) {
+      v = arr[k];
+      if (v === null || v === undefined || Number.isNaN(v)) continue;
+      if (v < ymin) ymin = v;
+      if (v > ymax) ymax = v;
+    }
+  }
+  scan(closes); scan(basis); scan(sband); scan(band1);
+  if (!(ymax > ymin)) return "";
+  var pad = (ymax - ymin) * 0.08;
+  ymin -= pad; ymax += pad;
+  function X(idx) { return n === 1 ? W / 2 : PL + idx * (W - PL - PR) / (n - 1); }
+  function Y(p) { return PT + (ymax - p) / (ymax - ymin) * (H - PT - PB); }
+  function line(arr, color, width, dash) {
+    var pts = [];
+    for (k = 0; k < arr.length; k++) {
+      v = arr[k];
+      if (v === null || v === undefined || Number.isNaN(v)) continue;
+      pts.push(X(k).toFixed(1) + "," + Y(v).toFixed(1));
+    }
+    if (pts.length < 2) return "";
+    var out = '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="' + width + '"';
+    if (dash) out += ' stroke-dasharray="' + dash + '"';
+    return out + "/>";
+  }
+  function interp(a, b, f) {
+    var out = [];
+    for (k = 0; k < n; k++) {
+      var av = a[k], bv = b[k];
+      if (av === null || av === undefined || bv === null || bv === undefined) { out.push(null); continue; }
+      out.push(av + (bv - av) * f);
+    }
+    return out;
+  }
+  var g1 = interp(sband, band1, 0.25), g2 = interp(sband, band1, 0.5), g3 = interp(sband, band1, 0.75);
+  var layers = [[sband, g1, 0.28], [g1, g2, 0.20], [g2, g3, 0.12], [g3, band1, 0.04]];
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="rk-chart" preserveAspectRatio="none" aria-hidden="true">';
+  layers.forEach(function (layer) {
+    var top = layer[0], bot = layer[1], op = layer[2];
+    i = 0;
+    while (i < n) {
+      var tv = top[i], bv = bot[i], tr = trend[i];
+      if (tv === null || tv === undefined || bv === null || bv === undefined || tr === null || tr === undefined) { i++; continue; }
+      var j = i;
+      while (j < n && trend[j] === tr && top[j] !== null && top[j] !== undefined && bot[j] !== null && bot[j] !== undefined) j++;
+      var pts = [];
+      for (k = i; k < j; k++) pts.push(X(k).toFixed(1) + "," + Y(top[k]).toFixed(1));
+      for (k = j - 1; k >= i; k--) pts.push(X(k).toFixed(1) + "," + Y(bot[k]).toFixed(1));
+      var color = tr === 1 ? "#54b6d4" : "#cf2b2b";
+      s += '<polygon points="' + pts.join(" ") + '" fill="' + color + '" opacity="' + op + '"/>';
+      i = j;
+    }
+  });
+  s += line(sband, "#787b86", 1.2);
+  s += line(band1, "#ffffff", 1.2, "4 3");
+  s += line(closes, "#f0b90b", 1.2);
+  s += line(basis, "#ffffff", 2.5);
+  // Framework-start blue dot (Liu 2026-12-05): same blue dot as the
+  // upper Fib path chart's path[0] (rectangle left edge), so the two
+  // charts correspond one-to-one. Only when the framework start falls
+  // inside this 120-bar window.
+  var fwIdx = (rk.fw_start_idx === null || rk.fw_start_idx === undefined) ? null : rk.fw_start_idx;
+  if (fwIdx !== null && fwIdx >= 0 && fwIdx < n) {
+    var fwClose = closes[fwIdx];
+    if (fwClose !== null && fwClose !== undefined) {
+      s += '<circle cx="' + X(fwIdx).toFixed(1) + '" cy="' + Y(fwClose).toFixed(1) + '" r="3" fill="#1a73e8"/>';
+    }
+  }
+  var lastClose = closes[n - 1];
+  if (lastClose !== null && lastClose !== undefined) {
+    s += '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(lastClose).toFixed(1) + '" r="3" fill="#d93025"/>';
+  }
+  s += "</svg>";
+  // Blue->red time distance (Liu 2026-12-05): from framework start
+  // to the current price. Prefers fw_age_min (exact integer minutes);
+  // falls back to fw_age_h for older snapshots. <60min -> minutes
+  // (0 -> "刚刚"), <48h -> hours+minutes ("X小时Y分钟", Y=0 omitted),
+  // >=48h -> days (1 decimal, unchanged).
+  var durText = "";
+  var fwMin = rk.fw_age_min;
+  if ((fwMin === null || fwMin === undefined || Number.isNaN(fwMin)) && rk.fw_age_h !== null && rk.fw_age_h !== undefined && !Number.isNaN(rk.fw_age_h)) {
+    fwMin = Math.round(rk.fw_age_h * 60);
+  }
+  if (fwMin !== null && fwMin !== undefined && !Number.isNaN(fwMin)) {
+    if (fwMin <= 0) durText = "蓝→红 刚刚";
+    else if (fwMin < 60) durText = "蓝→红 " + fwMin + "分钟";
+    else if (fwMin < 2880) {
+      var _h = Math.floor(fwMin / 60), _m = fwMin % 60;
+      durText = "蓝→红 " + _h + "小时" + (_m ? _m + "分钟" : "");
+    } else if (rk.fw_age_h !== null && rk.fw_age_h !== undefined && !Number.isNaN(rk.fw_age_h)) {
+      durText = "蓝→红 " + (rk.fw_age_h / 24).toFixed(1) + "天";
+    } else {
+      durText = "蓝→红 " + (fwMin / 1440).toFixed(1) + "天";
+    }
+  }
+  return '<div class="rk-label">白线 · 月湾' + (durText ? " · " + durText : "") + "</div>" + s;
+}
+
+// 模式切换 (Liu 2026-12-05): 实时 vs 确认。
+// 实时 = 当前行为（live-preference 选中框架，比图表快）；
+// 确认 = 只看确认区间框架（跟图表同步）。
+// 实时模式直接用快照里已有的 swing/levels/judgment（即选中框架），
+// 这样默认模式和改动前完全一致（例如 BTC 1w：纯实时区间没有框架，
+// 选中框架是确认的 78.6%——如果实时模式用 swing_live，那个框架会
+// 消失）。swing_live 仍写进快照，供以后参考。
+// 确认模式用 swing_confirmed / levels_confirmed / judgment_confirmed；
+// 旧快照没有这些字段时回退到选中框架。
+var currentMode = "live";
+try {
+  var _savedMode = localStorage.getItem("fib-mode");
+  if (_savedMode === "live" || _savedMode === "confirmed") currentMode = _savedMode;
+} catch (e) { /* private mode etc. — keep default */ }
+var currentSnap = null;
+function hasModeData(tfEntry) {
+  return ("swing_confirmed" in tfEntry) || ("swing_live" in tfEntry);
+}
+function modeSwing(tfEntry) {
+  if (currentMode === "confirmed") {
+    if (!hasModeData(tfEntry)) return tfEntry.swing;
+    return tfEntry.swing_confirmed || null;
+  }
+  return tfEntry.swing;
+}
+function modeLevels(tfEntry) {
+  if (currentMode === "confirmed") {
+    if (!hasModeData(tfEntry)) return tfEntry.levels || [];
+    return tfEntry.levels_confirmed || tfEntry.levels || [];
+  }
+  return tfEntry.levels || [];
+}
+function modeJudgment(symEntry) {
+  if (currentMode === "confirmed") {
+    if ("judgment_confirmed" in symEntry) return symEntry.judgment_confirmed;
+    return symEntry.judgment;
+  }
+  return symEntry.judgment;
+}
+// Pause (Liu 2026-12-05): the scanner skips a paused mode entirely
+// (modes.json via setmodes) and writes null for its fields. snap.modes
+// carries the flags; old snapshots without it mean both enabled.
+function snapModes() {
+  var m = currentSnap && currentSnap.modes;
+  if (!m) return { live: true, confirmed: true };
+  return { live: m.live !== false, confirmed: m.confirmed !== false };
+}
+function isModePaused(mode) {
+  return !snapModes()[mode];
+}
+
+function tfCardHtml(symbol, tfEntry) {
+  var tf = tfEntry.tf;
+  var sw = modeSwing(tfEntry);
+  var ftrend = null;
+  if (sw && sw.max_target != null && sw.deepest_level_price != null) {
+    ftrend = sw.max_target > sw.deepest_level_price ? "up"
+      : sw.max_target < sw.deepest_level_price ? "down" : null;
+  }
+  var trendBadge = ftrend ? '<span class="tf-trend ' + ftrend + '">' + (ftrend === "up" ? "上升" : "下降") + "</span>" : "";
+  var inner = '<div class="tf-name"><span>' + esc(tf) + '</span><span class="tf-sym">' + esc(symbol) + "</span>" + trendBadge + "</div>";
+  if (tfEntry.status === "warming_up") {
+    inner += '<div class="tf-empty">摆动未确认</div>';
+    if (tfEntry.reason) inner += '<div class="tf-note">' + esc(tfEntry.reason) + "</div>";
+  } else if (tfEntry.status && tfEntry.status !== "ok") {
+    inner += '<div class="tf-empty">数据异常</div>';
+    if (tfEntry.reason) inner += '<div class="tf-note">' + esc(tfEntry.reason) + "</div>";
+  } else if (isModePaused(currentMode)) {
+    inner += '<div class="tf-empty">该模式已暂停</div>';
+  } else if (!sw) {
+    inner += '<div class="tf-empty">暂无框架</div>';
+  } else {
+    inner += '<div class="fw-line">框架 <b>' + esc(sw.deepest_level) + "</b> · " + fmtPrice(sw.deepest_level_price) + "</div>";
+    inner += '<div class="profit">盈利 最大 ' + fmtPct(sw.profit_max_pct) + " · 最小 " + fmtPct(sw.profit_min_pct) + "</div>";
+    inner += '<div class="touch">' + (sw.framework_touched
+      ? "已触碰 ×" + sw.framework_touch_count + "次"
+      : "未触碰") + "</div>";
+    inner += svgPathChart({ path: sw.path, levels: modeLevels(tfEntry), deepest_level: sw.deepest_level,
+      deepest_level_price: sw.deepest_level_price, farthest_level_price: sw.farthest_level_price });
+  }
+  // 震荡波状态行与区间无关（同一批 K 线算的），模式切换和暂停时都保留：
+  // 模式框架本身没有 osc_status 时，用选中框架的。两套都暂停时快照里
+  // 没有 osc 数据，自然不显示。
+  if (tfEntry.status === "ok") {
+    var osc = (sw && sw.osc_status) || (tfEntry.swing && tfEntry.swing.osc_status);
+    if (osc) inner += oscRowHtml(osc);
+  }
+  if (tfEntry.radius_keltner) inner += rkSnapshotHtml(tfEntry.radius_keltner);
+  return '<div class="tf-card">' + inner + "</div>";
+}
+
+function trendWord(tr) {
+  return tr === "down" ? "下降" : tr === "up" ? "上升" : "未定";
+}
+function judgmentHtml(symEntry) {
+  if (isModePaused(currentMode)) {
+    return '<div class="judge"><div class="judge-title">综合判断</div>' +
+      '<div class="judge-line">该模式已暂停</div></div>';
+  }
+  var j = modeJudgment(symEntry);
+  if (!j) return "";
+  function tfList(list) {
+    return list && list.length ? "（" + list.map(esc).join("、") + "）" : "";
+  }
+  var html = '<div class="judge"><div class="judge-title">综合判断</div>';
+  html += '<div class="judge-line">上升趋势框架：' + j.up_count + " 个" + tfList(j.up_tfs) + "</div>";
+  html += '<div class="judge-line">下降趋势框架：' + j.down_count + " 个" + tfList(j.down_tfs) + "</div>";
+  html += '<div class="judge-line">综合趋势：大周期' + trendWord(j.large_trend) + "，小周期" + trendWord(j.small_trend) + "。</div>";
+  html += "</div>";
+  return html;
+}
+
+function coinSectionHtml(symEntry) {
+  var head = '<div class="coin-head"><span class="coin-sym">' + esc(symEntry.symbol) + "</span>" +
+    '<span class="coin-inst">' + esc(symEntry.instId) + " · " + esc(symEntry.exchange) + " · " +
+    esc(symEntry.instrument_type) + "</span>" +
+    '<span class="coin-price">' + fmtPrice(symEntry.price) + "</span>" +
+    '<button class="coin-del" type="button" data-coin="' + esc(symEntry.symbol) + '">删除</button></div>';
+  if (symEntry.status && symEntry.status !== "ok") {
+    return '<section class="coin" id="coin-' + esc(symEntry.symbol) + '">' + head + '<div class="coin-err">该币种数据异常，下轮扫描后恢复。</div></section>';
+  }
+  var cards = (symEntry.timeframes || []).map(function (t) { return tfCardHtml(symEntry.symbol, t); }).join("");
+  return '<section class="coin" id="coin-' + esc(symEntry.symbol) + '">' + head + judgmentHtml(symEntry) + '<div class="tf-grid">' + cards + "</div></section>";
+}
+
+function renderSnapshot(snap) {
+  currentSnap = snap;
+  var board = document.getElementById("board");
+  var symbols = snap.symbols || [];
+  if (!symbols.length) {
+    board.innerHTML = '<div class="coin-err">快照里暂时没有币种数据。</div>';
+  } else {
+    board.innerHTML = symbols.map(coinSectionHtml).join("");
+  }
+  var updated = document.getElementById("last-updated");
+  var gen = snap.generated_at ? new Date(snap.generated_at) : null;
+  updated.textContent = gen && !Number.isNaN(gen.getTime())
+    ? "更新于 " + fmtTime(gen) : "更新时间未知";
+  var src = document.getElementById("source-line");
+  var ds = snap.datasource || {};
+  src.textContent = ds.display_name ? "数据源 " + ds.display_name : "";
+  var cur = ds.source || "";
+  var sel = document.getElementById("source-select");
+  if (sel && cur) sel.value = cur;
+  var modeSel = document.getElementById("mode-select");
+  if (modeSel) modeSel.value = currentMode;
+  var modes = snap.modes || { live: true, confirmed: true };
+  var ckL = document.getElementById("ck-live");
+  if (ckL) ckL.checked = modes.live !== false;
+  var ckC = document.getElementById("ck-conf");
+  if (ckC) ckC.checked = modes.confirmed !== false;
+  var coinSel = document.getElementById("coin-select");
+  if (coinSel) {
+    var opts = '<option value="">选币种…</option>' + symbols.map(function (s) {
+      return '<option value="' + esc(s.symbol) + '">' + esc(s.symbol) + "</option>";
+    }).join("");
+    coinSel.innerHTML = opts;
+  }
+  var status = document.getElementById("status-line");
+  var sc = snap.scanner || {};
+  var parts = [];
+  if (sc.next_check) parts.push("下次扫描 " + fmtClock(sc.next_check));
+  if (sc.status && sc.status !== "ok") parts.push("扫描器状态：" + sc.status);
+  if (sc.last_error) parts.push("上轮错误：" + sc.last_error);
+  status.textContent = parts.join(" · ");
+  status.className = sc.last_error ? "err" : "";
+}
+
+var hasRendered = false;
+function fetchJson(url) {
+  return fetch(url, { cache: "no-store" }).then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  });
+}
+function fetchSnapshot() {
+  // Primary: the snapshot next to this page (serv00 layout).
+  // Fallback: the copy bundled with the Muse preview of this page.
+  return fetchJson("dashboard_snapshot.json")
+    .catch(function () { return fetchJson("assets/dashboard_snapshot.json"); });
+}
+function loadSnapshot() {
+  var btn = document.getElementById("btn-refresh");
+  btn.disabled = true;
+  return fetchSnapshot()
+    .then(function (snap) {
+      renderSnapshot(snap);
+      hasRendered = true;
+    })
+    .catch(function (err) {
+      var status = document.getElementById("status-line");
+      status.textContent = "读不到 dashboard_snapshot.json（" + err.message + "），请确认它和本页在同一目录、扫描器在运行。";
+      status.className = "err";
+      if (!hasRendered) {
+        document.getElementById("board").innerHTML =
+          '<div class="coin-err">快照还没读到，点右上角“刷新”重试。</div>';
+        document.getElementById("last-updated").textContent = "尚未加载";
+      }
+    })
+    .then(function () { btn.disabled = false; });
+}
+
+// Live refresh: the button triggers a fresh scan on the server
+// (refresh.php runs refresh_scan.sh in the background, or queues a
+// trigger for the 1-min cron checker), then polls until the snapshot's
+// generated_at advances. A full scan takes ~30s; a queued one up to ~2 min.
+function refreshLive() {
+  var btn = document.getElementById("btn-refresh");
+  var status = document.getElementById("status-line");
+  btn.disabled = true;
+  status.className = "";
+  status.textContent = "正在扫描最新数据，约 30 秒…";
+  var lastGen = null;
+  var tries = 0;
+  var maxTries = 24; // ~2 min
+  fetchSnapshot()
+    .catch(function () { return null; })
+    .then(function (snap) {
+      lastGen = snap && snap.generated_at ? snap.generated_at : null;
+      return fetch("refresh.php", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+        .catch(function () { return null; });
+    })
+    .then(function (trig) {
+      if (!trig || (trig.status !== "triggered" && trig.status !== "queued")) {
+        status.textContent = "触发扫描失败（refresh.php 不可用），已显示当前快照。";
+        status.className = "err";
+        btn.disabled = false;
+        return loadSnapshot();
+      }
+      if (trig.status === "queued") {
+        status.textContent = "已排队，等扫描器接单（约 1 分钟）…";
+      }
+      (function poll() {
+        tries++;
+        fetchSnapshot().then(function (snap) {
+          var gen = snap && snap.generated_at ? snap.generated_at : null;
+          if (gen && gen !== lastGen) {
+            renderSnapshot(snap);
+            hasRendered = true;
+            status.className = "";
+            status.textContent = "已更新到最新";
+            btn.disabled = false;
+          } else if (tries < maxTries) {
+            setTimeout(poll, 5000);
+          } else {
+            renderSnapshot(snap);
+            hasRendered = true;
+            status.className = "";
+            status.textContent = "扫描还在跑，已显示当前最新快照。";
+            btn.disabled = false;
+          }
+        }).catch(function () {
+          if (tries < maxTries) {
+            setTimeout(poll, 5000);
+          } else {
+            btn.disabled = false;
+            loadSnapshot();
+          }
+        });
+      })();
+    });
+}
+
+// Page settings: source switch and coin add/remove.
+// settings.php only queues a request in /tmp; the 1-min cron checker
+// (check_settings.sh) validates and applies it, then queues a refresh
+// scan, so the snapshot (and this page) reflects the change in ~2 min.
+function settingsMsg(text, isErr) {
+  var el = document.getElementById("settings-msg");
+  el.textContent = text || "";
+  el.className = "settings-msg" + (isErr ? " err" : "");
+}
+function callSettings(params, doneMsg) {
+  settingsMsg("已提交，约 1 分钟后生效…", false);
+  var q = Object.keys(params).map(function (k) {
+    return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+  }).join("&");
+  fetch("settings.php?" + q, { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (res) {
+      if (!res || res.status !== "queued") {
+        settingsMsg("提交失败（" + (res && res.error ? res.error : "settings.php 不可用") + "）。", true);
+        return;
+      }
+      settingsMsg(doneMsg + "约 1 分钟后生效，页面会自动刷新。", false);
+      // Poll until the snapshot reflects the change (new generated_at).
+      var tries = 0;
+      (function poll() {
+        tries++;
+        loadSnapshot();
+        if (tries < 24) setTimeout(poll, 5000);
+      })();
+    })
+    .catch(function () {
+      settingsMsg("提交失败（settings.php 不可用）。", true);
+    });
+}
+function setSource(source) {
+  callSettings({ action: "setsource", source: source }, "数据源已切换。");
+}
+function addCoin() {
+  var input = document.getElementById("coin-input");
+  var coin = (input.value || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,12}$/.test(coin)) {
+    settingsMsg("币种不对：输入币种代码，如 SOL。", true);
+    return;
+  }
+  input.value = "";
+  callSettings({ action: "addcoin", coin: coin }, "已提交添加 " + coin + "。如果 1 分钟后没出现，说明该币种在当前数据源上不存在。");
+}
+function removeCoin(coin) {
+  if (!window.confirm("确定删除 " + coin + " 吗？")) return;
+  callSettings({ action: "removecoin", coin: coin }, "已提交删除 " + coin + "。");
+}
+document.getElementById("source-select").addEventListener("change", function (e) {
+  setSource(e.target.value);
+});
+document.getElementById("mode-select").addEventListener("change", function (e) {
+  currentMode = e.target.value === "confirmed" ? "confirmed" : "live";
+  try { localStorage.setItem("fib-mode", currentMode); } catch (err) { /* ignore */ }
+  if (currentSnap) renderSnapshot(currentSnap);
+});
+function setModes() {
+  var live = document.getElementById("ck-live").checked ? 1 : 0;
+  var conf = document.getElementById("ck-conf").checked ? 1 : 0;
+  callSettings({ action: "setmodes", live: live, confirmed: conf }, "模式已更新。");
+}
+document.getElementById("ck-live").addEventListener("change", setModes);
+document.getElementById("ck-conf").addEventListener("change", setModes);
+document.getElementById("coin-select").addEventListener("change", function (e) {
+  var sym = e.target.value;
+  if (!sym) return;
+  var el = document.getElementById("coin-" + sym);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  e.target.value = "";
+});
+document.getElementById("btn-addcoin").addEventListener("click", addCoin);
+document.getElementById("coin-input").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") addCoin();
+});
+document.getElementById("board").addEventListener("click", function (e) {
+  var t = e.target;
+  if (t && t.classList && t.classList.contains("coin-del")) {
+    removeCoin(t.getAttribute("data-coin"));
+  }
+});
+
+document.getElementById("btn-refresh").addEventListener("click", refreshLive);
+
+// Long polling: hold one request open on wait_snapshot.php until a newer
+// snapshot is written, then render it and wait again. This keeps a page
+// left open for hours in sync without manual refresh, and recovers on its
+// own after sleep/network drops (a failed wait just retries). The push
+// itself follows the 5-min scan cycle: a new snapshot is produced every
+// 5 min, and the page gets it within seconds of it being written.
+// If the endpoint is unavailable (e.g. wait_snapshot.php not deployed
+// yet), fall back to the old 5-minute re-read for this session.
+var longPollFails = 0;
+function startLongPoll() {
+  var since = (currentSnap && currentSnap.generated_at) || '';
+  fetch('wait_snapshot.php?since=' + encodeURIComponent(since), { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (res) {
+      longPollFails = 0;
+      if (res && res.changed === false) {
+        startLongPoll();
+      } else if (res && res.generated_at) {
+        renderSnapshot(res);
+        hasRendered = true;
+        startLongPoll();
+      } else {
+        setTimeout(startLongPoll, 5000);
+      }
+    })
+    .catch(function () {
+      longPollFails++;
+      if (longPollFails >= 3) {
+        // Endpoint unavailable: fall back to the old 5-minute re-read.
+        setInterval(loadSnapshot, 5 * 60 * 1000);
+      } else {
+        setTimeout(startLongPoll, 5000);
+      }
+    });
+}
+
+loadSnapshot().then(startLongPoll);
+</script>
+</body>
+</html>
