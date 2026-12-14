@@ -319,7 +319,7 @@ function rkSnapshotHtml(rk) {
 // 消失）。swing_live 仍写进快照，供以后参考。
 // 确认模式用 swing_confirmed / levels_confirmed / judgment_confirmed；
 // 旧快照没有这些字段时回退到选中框架。
-var currentMode = "live";
+var currentMode = "confirmed"; // lite: live mode not implemented
 try {
   var _savedMode = localStorage.getItem("fib-mode");
   if (_savedMode === "live" || _savedMode === "confirmed") currentMode = _savedMode;
@@ -428,7 +428,7 @@ function coinSectionHtml(symEntry) {
     esc(symEntry.instrument_type) + "</span>" +
     '<span class="coin-price">' + fmtPrice(symEntry.price) + "</span>" +
     '<button class="coin-del" type="button" data-coin="' + esc(symEntry.symbol) + '">删除</button></div>';
-  if (symEntry.status && symEntry.status !== "ok") {
+  if (symEntry.status === "invalid") {
     return '<section class="coin" id="coin-' + esc(symEntry.symbol) + '">' + head + '<div class="coin-err">该币种数据异常，下轮扫描后恢复。</div></section>';
   }
   var cards = (symEntry.timeframes || []).map(function (t) { return tfCardHtml(symEntry.symbol, t); }).join("");
