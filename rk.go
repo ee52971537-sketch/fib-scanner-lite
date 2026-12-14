@@ -25,6 +25,44 @@ type rkSnapshot struct {
 	Band1  []*float64 `json:"band1"`
 	Closes []*float64 `json:"closes"`
 	Trend  []*int     `json:"trend"`
+	// Framework-start blue dot (Liu 2026-12-05, Python parity):
+	// index of the framework-start bar inside this snapshot window,
+	// plus blue->red age. Null when no framework, or when the start
+	// bar is older than the window (dot not drawn; age still shown).
+	FwStartIdx *int     `json:"fw_start_idx"`
+	FwAgeH     *float64 `json:"fw_age_h"`
+	FwAgeMin   *int     `json:"fw_age_min"`
+}
+
+// annotateFwStart fills the blue-dot fields from the framework-start
+// timestamp (first tolerance touch of the deepest level = path[0]).
+// bars must be the same series computeRadiusKeltner saw.
+func annotateFwStart(rk *rkSnapshot, bars []bar, fwTS int64) {
+	if rk == nil || len(bars) == 0 || fwTS <= 0 {
+		return
+	}
+	n := len(bars)
+	// Same window start as computeRadiusKeltner (incl. n<120 wrap).
+	sel := n - rkSnapshotBars
+	if sel < 0 {
+		sel += n
+	}
+	if sel < 0 {
+		sel = 0
+	}
+	if fwTS >= bars[sel].TS {
+		for i := sel; i < n; i++ {
+			if bars[i].TS >= fwTS {
+				idx := i - sel
+				rk.FwStartIdx = &idx
+				break
+			}
+		}
+	}
+	ageH := math.Round(float64(bars[n-1].TS-fwTS)/3600000.0*10) / 10
+	ageMin := int(math.Round(float64(bars[n-1].TS-fwTS) / 60000.0))
+	rk.FwAgeH = &ageH
+	rk.FwAgeMin = &ageMin
 }
 
 func polyRegressionAt(hlc3 []float64, i int) float64 {
