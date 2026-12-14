@@ -263,11 +263,21 @@ function rkSnapshotHtml(rk) {
   // upper Fib path chart's path[0] (rectangle left edge), so the two
   // charts correspond one-to-one. Only when the framework start falls
   // inside this 120-bar window.
+  // Same three dots/colors as the path chart: blue #1a73e8 =
+  // framework start, orange #f29900 = farthest bar, red #d93025 =
+  // current. Blue/orange only when inside this 120-bar window.
   var fwIdx = (rk.fw_start_idx === null || rk.fw_start_idx === undefined) ? null : rk.fw_start_idx;
   if (fwIdx !== null && fwIdx >= 0 && fwIdx < n) {
     var fwClose = closes[fwIdx];
     if (fwClose !== null && fwClose !== undefined) {
       s += '<circle cx="' + X(fwIdx).toFixed(1) + '" cy="' + Y(fwClose).toFixed(1) + '" r="3" fill="#1a73e8"/>';
+    }
+  }
+  var farIdx = (rk.fw_far_idx === null || rk.fw_far_idx === undefined) ? null : rk.fw_far_idx;
+  if (farIdx !== null && farIdx >= 0 && farIdx < n) {
+    var farClose = closes[farIdx];
+    if (farClose !== null && farClose !== undefined) {
+      s += '<circle cx="' + X(farIdx).toFixed(1) + '" cy="' + Y(farClose).toFixed(1) + '" r="3" fill="#f29900"/>';
     }
   }
   var lastClose = closes[n - 1];
