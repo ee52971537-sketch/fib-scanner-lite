@@ -6,7 +6,9 @@ VPS（256MB 内存）也能跑。原版 Python 见
 
 ## 保留的核心
 
-- Binance USDT 永续数据源，6 币种：BTC / ETH / NVDA / SOL / XAU / TSLA
+- 双数据源：Binance USDT 永续（默认）/ OKX USDT 永续（`DATASOURCE=okx-swap`
+  或 `-datasource okx-swap`），6 币种：BTC / ETH / NVDA / SOL / XAU / TSLA。
+  Binance 被地域封的机器（如 EUserv 德国 IP）用 OKX，OKX 被封的用 Binance
 - 11 个周期：5m 15m 30m 45m 1h 2h 3h 4h 1d 1w 1M（45m/3h 由 15m/1h 合成）
 - 确认模式（confirmed，与图表同步；实时模式暂停，字段写 null 与原版一致）
 - 四点矩形 Fib：摆动状态机 lookback 50，转换才重置 topRun/bottomRun
@@ -22,7 +24,7 @@ VPS（256MB 内存）也能跑。原版 Python 见
 
 - 震荡波 / RSI 均线 / 资金流状态行（osc.py）
 - 白线·月湾快照（radius_keltner.py）
-- 实时模式框架、数据源切换、币种增删、设置端点、Telegram 提醒
+- 实时模式框架、看板上切换数据源、币种增删、设置端点、Telegram 提醒
 - `fib.html` 已容忍上述字段缺失：状态行和月湾图不显示，其余照常
 
 ## 实测（2026-12-14，Switched Cloud 法国机，Binance 永续）
@@ -36,6 +38,12 @@ VPS（256MB 内存）也能跑。原版 Python 见
 
 注：Binance 接口有地域限制，部署机器需能直连 fapi.binance.com。
 
+OKX 实测（2026-12-14，Muse VM 直连 OKX）：一轮 61 秒（VM 到 OKX 单请求
+约 1 秒延迟 + 110ms 限流间隔，OKX 公开接口限 20 次/2 秒；部署机延迟低
+则快得多），6 币 34 个框架，error=None。BTC/ETH 共 22 个周期与 Python 版
+同数据对比 21 个逐项精确一致（框架档位、触碰数、框架价、top/bottom、
+五档价位），1 个触碰数差 1 为两次运行间隔内形成中 K 线扩张所致。
+
 ## 编译
 
 ```bash
@@ -46,7 +54,9 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o fib-scanner-lite .
 ## 运行
 
 ```bash
-./fib-scanner-lite -once            # 跑一轮（配 cron 每 5 分钟）
+./fib-scanner-lite -once            # 跑一轮（配 cron 每 5 分钟，默认 Binance）
+DATASOURCE=okx-swap ./fib-scanner-lite -once   # OKX 永续数据源
+./fib-scanner-lite -once -datasource okx-swap   # 同上，参数形式
 ./fib-scanner-lite -loop            # 常驻，每 300 秒一轮
 ./fib-scanner-lite -once -dir /srv/fib   # 快照写到指定目录
 ```
