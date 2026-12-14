@@ -1,3 +1,5 @@
 fib-scanner-lite
 dashboard_snapshot.json
+config.json
+weekly_cache_*.json
 *.log
