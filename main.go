@@ -922,6 +922,11 @@ func scanSymbol(dir, symbol, generatedAt string, cfg appConfig) (symEntry, strin
 		}
 		fib := computeFib(fibBars)
 		te.Bars = len(bars)
+		if len(bars) > 0 && (entry.Price == nil || tf.name == "5m") {
+			p := bars[len(bars)-1].Close
+			entry.Price = &p
+			entry.PriceTime = time.UnixMilli(bars[len(bars)-1].TS).In(cst).Format("2006-01-02T15:04:05+08:00")
+		}
 		if fib.Status != "ok" {
 			te.Status = "warming_up"
 			te.Reason = fib.Reason
