@@ -18,14 +18,22 @@ VPS（256MB 内存）也能跑。原版 Python 见
   （78.6%→50%、61.8%→38.2%、50%→23.6%）
 - 综合判断三行（上升/下降框架计数 + 大周期/小周期趋势）
 - 并行拉取全部 K 线（6 币 × 9 原生周期并发）
-- 输出 `dashboard_snapshot.json`，字段与原版兼容，现有 `fib.html` 直接可用
+- 震荡波 / RSI 均线 / 资金流状态行（osc.py 移植，框架卡片上显示；
+  1w 在 OKX 上用 UTC 周线缓存 `weekly_cache_okx-swap_<币>.json`，
+  与 Python 版同格式，历史回填完整前不显示 1w 状态行）
+- 白线·月湾快照（radius_keltner.py 移植，每周期迷你 SVG）
+- 内置网站：`-serve` 模式把 `fib.html` 嵌入二进制直接提供，
+  扫描循环同进程运行，页面上的数据源切换 / 币种增删 / 模式暂停 /
+  刷新按钮全部可用（设置存 `config.json`，改完立即触发一轮扫描）
+- 输出 `dashboard_snapshot.json`，字段与原版兼容
 
 ## 未移植（精简取舍）
 
-- 震荡波 / RSI 均线 / 资金流状态行（osc.py）
-- 白线·月湾快照（radius_keltner.py）
-- 实时模式框架、看板上切换数据源、币种增删、设置端点、Telegram 提醒
-- `fib.html` 已容忍上述字段缺失：状态行和月湾图不显示，其余照常
+- 实时模式框架（页面下拉选「实时」会显示已暂停，选「确认」即可；
+  模式暂停开关对确认模式有效）
+- 现货 / 美股 / A股数据源（页面下拉里选了会报错，精简版只有
+  Binance/OKX 永续）
+- Telegram 提醒
 
 ## 实测（2026-12-14，Switched Cloud 法国机，Binance 永续）
 
@@ -54,11 +62,16 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o fib-scanner-lite .
 ## 运行
 
 ```bash
+# 网站模式（推荐）：仪表盘 + 扫描循环一个进程，浏览器开
+# http://<机器IP>:8080/fib.html
+DATASOURCE=okx-swap ./fib-scanner-lite -serve            # OKX 数据源
+./fib-scanner-lite -serve -port 25892                    # 改端口，默认 Binance
+./fib-scanner-lite -serve -addr 127.0.0.1 -port 8080     # 只绑本机，配隧道用
+
 ./fib-scanner-lite -once            # 跑一轮（配 cron 每 5 分钟，默认 Binance）
 DATASOURCE=okx-swap ./fib-scanner-lite -once   # OKX 永续数据源
-./fib-scanner-lite -once -datasource okx-swap   # 同上，参数形式
-./fib-scanner-lite -loop            # 常驻，每 300 秒一轮
-./fib-scanner-lite -once -dir /srv/fib   # 快照写到指定目录
+./fib-scanner-lite -loop            # 常驻扫描（无网站），每 300 秒一轮
+./fib-scanner-lite -once -dir /srv/fib   # 快照/配置写到指定目录
 ```
 
 cron 示例：
@@ -67,5 +80,12 @@ cron 示例：
 */5 * * * * cd /srv/fib && ./fib-scanner-lite -once >> scanner.log 2>&1
 ```
 
-看板：把 `fib.html` 和生成的 `dashboard_snapshot.json` 放同一目录，
-任意静态文件服务器即可（注意保护访问，勿裸奔公网）。
+注意：网站无登录验证，能打开页面的人就能改设置。公网使用请绑
+`-addr 127.0.0.1` 再套 Cloudflare Tunnel + Access（同 Solare 做法），
+或至少只在内网/隧道里开。数据源、币种、模式暂停存在同目录
+`config.json`，重启不丢；`-datasource` / `DATASOURCE` 优先于它。
+
+指标数值验证：`compare_test.go` 用同数据对比 Python 版
+osc.py / radius_keltner.py（`BARS_JSON=<文件> go test -run
+TestPythonParity -v .`），2026-12-14 实测 BTC/ETH 15m/1h/4h/1d/1M
+共 20 组震荡波/RSI/资金流/白线月湾数值逐项精确一致。
