@@ -746,7 +746,7 @@ type tfEntry struct {
 
 type symEntry struct {
 	Symbol            string    `json:"symbol"`
-	InstID            string    `json:"inst_id"`
+	InstID            string    `json:"instId"`
 	Exchange          string    `json:"exchange"`
 	InstrumentType    string    `json:"instrument_type"`
 	Status            string    `json:"status,omitempty"`
