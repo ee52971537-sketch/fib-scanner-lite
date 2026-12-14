@@ -508,6 +508,7 @@ type swing struct {
 	ProfitMaxPct        float64      `json:"profit_max_pct"`
 	ProfitMinPct        *float64     `json:"profit_min_pct"`
 	OscStatus           *oscStatus   `json:"osc_status,omitempty"`
+	fwStartTS           int64        // framework start (first deepest touch), not serialized
 }
 
 // swingState: port of swing_state_from_bars + _mode_swing (display fields).
@@ -637,6 +638,7 @@ func swingState(bars []bar, fib fibResult, generatedAt string) *swing {
 		FarthestLevelPrice:  farthestPrice,
 		MovementDesc:        fmt.Sprintf("从 %s 出发，%s，现价在 %s 附近", deepest, moveClause, nearest),
 		Path:                path,
+		fwStartTS:           deepestTouchTS,
 		MaxTarget:           p236,
 		CurrentPrice:        fib.Price,
 	}
@@ -933,6 +935,11 @@ func scanSymbol(dir, symbol, generatedAt string, cfg appConfig) (symEntry, strin
 			}
 			te.Swing = sw
 			te.SwingConfirmed = sw
+			// Blue dot on the 白线·月湾 chart at the framework
+			// start, corresponding to the path chart's blue dot.
+			if sw != nil {
+				annotateFwStart(te.RadiusKeltner, bars, sw.fwStartTS)
+			}
 		}
 		entry.Timeframes = append(entry.Timeframes, te)
 	}
