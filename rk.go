@@ -30,14 +30,20 @@ type rkSnapshot struct {
 	// plus blue->red age. Null when no framework, or when the start
 	// bar is older than the window (dot not drawn; age still shown).
 	FwStartIdx *int     `json:"fw_start_idx"`
+	// Farthest-point orange dot: index of the path chart's orange
+	// bar (extreme close since framework start) in this window.
+	// Null when no orange dot or that bar is older than the window.
+	FwFarIdx *int `json:"fw_far_idx"`
 	FwAgeH     *float64 `json:"fw_age_h"`
 	FwAgeMin   *int     `json:"fw_age_min"`
 }
 
-// annotateFwStart fills the blue-dot fields from the framework-start
-// timestamp (first tolerance touch of the deepest level = path[0]).
-// bars must be the same series computeRadiusKeltner saw.
-func annotateFwStart(rk *rkSnapshot, bars []bar, fwTS int64) {
+// annotateFwDots fills the blue/orange dot fields from the
+// framework-start timestamp (first tolerance touch of the deepest
+// level = path[0]) and the farthest-point timestamp (path chart's
+// orange bar; 0 = no orange dot). bars must be the same series
+// computeRadiusKeltner saw. Dots outside the window stay null.
+func annotateFwDots(rk *rkSnapshot, bars []bar, fwTS, farTS int64) {
 	if rk == nil || len(bars) == 0 || fwTS <= 0 {
 		return
 	}
@@ -50,15 +56,20 @@ func annotateFwStart(rk *rkSnapshot, bars []bar, fwTS int64) {
 	if sel < 0 {
 		sel = 0
 	}
-	if fwTS >= bars[sel].TS {
+	idxOf := func(ts int64) *int {
+		if ts <= 0 || ts < bars[sel].TS {
+			return nil
+		}
 		for i := sel; i < n; i++ {
-			if bars[i].TS >= fwTS {
+			if bars[i].TS >= ts {
 				idx := i - sel
-				rk.FwStartIdx = &idx
-				break
+				return &idx
 			}
 		}
+		return nil
 	}
+	rk.FwStartIdx = idxOf(fwTS)
+	rk.FwFarIdx = idxOf(farTS)
 	ageH := math.Round(float64(bars[n-1].TS-fwTS)/3600000.0*10) / 10
 	ageMin := int(math.Round(float64(bars[n-1].TS-fwTS) / 60000.0))
 	rk.FwAgeH = &ageH
