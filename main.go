@@ -3,12 +3,14 @@
 // Single static binary, stdlib only. Binance or OKX USDT perpetuals
 // (DATASOURCE=okx-swap or -datasource okx-swap; default binance-swap),
 // confirmed
-// mode only (the mode Liu runs), 6 symbols, 11 timeframes, one cycle
-// every 5 minutes (--loop) or a single cycle (--once, for cron).
-// Writes dashboard_snapshot.json next to the binary (or -dir), in the
-// same shape the Python scanner writes, so the existing fib.html works
-// unchanged. Oscillator/RSI/money-flow and white-line/moon-bay rows are
-// NOT ported yet (see README); fib.html already tolerates their absence.
+// mode only (the mode Liu runs), 11 timeframes, one cycle every
+// 5 minutes. Modes: -serve (built-in dashboard website + scanner
+// loop, fib.html embedded), -loop (scanner only), -once (single
+// cycle, for cron). Writes dashboard_snapshot.json in -dir, in the
+// same shape the Python scanner writes, including the oscillator /
+// RSI / money-flow status row (osc.go) and the white-line/moon-bay
+// snapshot (rk.go). Settings (datasource, symbols, confirmed-mode
+// pause) persist in config.json in -dir; see server.go.
 //
 // Algorithm is a faithful port of scanner.py (fib-scanner repo):
 // swing state machine lookback 50, transition-only run resets, levels
@@ -46,11 +48,10 @@ const (
 	okxURL      = "https://www.okx.com/api/v5/market/candles"
 )
 
-// datasource: "binance-swap" (default) or "okx-swap", set in main from
-// -datasource flag / DATASOURCE env. OKX is for hosts Binance geo-blocks
-// (e.g. EUserv DE); Binance for hosts OKX blocks (e.g. Switched FR).
-var datasource = "binance-swap"
-
+// Datasource is "binance-swap" (default) or "okx-swap", held in the
+// app config (server.go): -datasource flag / DATASOURCE env override
+// config.json. OKX is for hosts Binance geo-blocks (e.g. EUserv DE);
+// Binance for hosts OKX blocks (e.g. Switched FR).
 var symbols = []string{"BTC", "ETH", "NVDA", "SOL", "XAU", "TSLA"}
 
 type timeframe struct {
@@ -102,7 +103,7 @@ type bar struct {
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
 
-func fetchBars(symbol string, tf timeframe, limit int) ([]bar, error) {
+func fetchBars(datasource, symbol string, tf timeframe, limit int) ([]bar, error) {
 	if datasource == "okx-swap" {
 		return fetchOKXBars(symbol, tf, limit)
 	}
@@ -506,6 +507,7 @@ type swing struct {
 	CurrentPrice        float64      `json:"current_price"`
 	ProfitMaxPct        float64      `json:"profit_max_pct"`
 	ProfitMinPct        *float64     `json:"profit_min_pct"`
+	OscStatus           *oscStatus   `json:"osc_status,omitempty"`
 }
 
 // swingState: port of swing_state_from_bars + _mode_swing (display fields).
@@ -718,27 +720,28 @@ func computeJudgment(tfs []tfEntry) *judgment {
 // ---------------------------------------------------------------- snapshot
 
 type tfEntry struct {
-	TF              string   `json:"tf"`
-	Status          string   `json:"status"`
-	UpdatedAt       string   `json:"updated_at"`
-	Bars            int      `json:"bars,omitempty"`
-	Reason          string   `json:"reason,omitempty"`
-	Top             *float64 `json:"top,omitempty"`
-	Bottom          *float64 `json:"bottom,omitempty"`
-	StartPrice      *float64 `json:"start_price,omitempty"`
-	EndPrice        *float64 `json:"end_price,omitempty"`
-	Levels          []level  `json:"levels,omitempty"`
-	Touched         []string `json:"touched,omitempty"`
-	SwingID         *string  `json:"swing_id,omitempty"`
-	Swing           *swing   `json:"swing"`
-	SwingConfirmed  *swing   `json:"swing_confirmed"`
-	SwingLive       *swing   `json:"swing_live"`
-	LevelsConfirmed []level  `json:"levels_confirmed"`
-	LevelsLive      []level  `json:"levels_live"`
-	TopConfirmed    *float64 `json:"top_confirmed"`
-	BottomConfirmed *float64 `json:"bottom_confirmed"`
-	TopLive         *float64 `json:"top_live"`
-	BottomLive      *float64 `json:"bottom_live"`
+	TF              string      `json:"tf"`
+	Status          string      `json:"status"`
+	UpdatedAt       string      `json:"updated_at"`
+	Bars            int         `json:"bars,omitempty"`
+	Reason          string      `json:"reason,omitempty"`
+	Top             *float64    `json:"top,omitempty"`
+	Bottom          *float64    `json:"bottom,omitempty"`
+	StartPrice      *float64    `json:"start_price,omitempty"`
+	EndPrice        *float64    `json:"end_price,omitempty"`
+	Levels          []level     `json:"levels,omitempty"`
+	Touched         []string    `json:"touched,omitempty"`
+	SwingID         *string     `json:"swing_id,omitempty"`
+	Swing           *swing      `json:"swing"`
+	SwingConfirmed  *swing      `json:"swing_confirmed"`
+	SwingLive       *swing      `json:"swing_live"`
+	LevelsConfirmed []level     `json:"levels_confirmed"`
+	LevelsLive      []level     `json:"levels_live"`
+	TopConfirmed    *float64    `json:"top_confirmed"`
+	BottomConfirmed *float64    `json:"bottom_confirmed"`
+	TopLive         *float64    `json:"top_live"`
+	BottomLive      *float64    `json:"bottom_live"`
+	RadiusKeltner   *rkSnapshot `json:"radius_keltner,omitempty"`
 }
 
 type symEntry struct {
@@ -782,7 +785,7 @@ type snapshot struct {
 
 // fetchAll fetches every native timeframe for one symbol in parallel.
 // Synthesis sources (15m/1h) fetch deep; others fetch the full window.
-func fetchAll(symbol string) (map[string][]bar, map[string]error) {
+func fetchAll(datasource, symbol string) (map[string][]bar, map[string]error) {
 	results := map[string][]bar{}
 	errs := map[string]error{}
 	var mu sync.Mutex
@@ -801,7 +804,7 @@ func fetchAll(symbol string) (map[string][]bar, map[string]error) {
 			if tf.name == "15m" || tf.name == "1h" {
 				limit = synthFetch
 			}
-			bars, err := fetchBars(symbol, tf, limit)
+			bars, err := fetchBars(datasource, symbol, tf, limit)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -815,7 +818,8 @@ func fetchAll(symbol string) (map[string][]bar, map[string]error) {
 	return results, errs
 }
 
-func scanSymbol(symbol, generatedAt string) (symEntry, string) {
+func scanSymbol(dir, symbol, generatedAt string, cfg appConfig) (symEntry, string) {
+	datasource := cfg.Datasource
 	entry := symEntry{
 		Symbol: symbol, InstID: symbol + "USDT",
 		Exchange: "Binance", InstrumentType: "永续合约",
@@ -825,11 +829,31 @@ func scanSymbol(symbol, generatedAt string) (symEntry, string) {
 		entry.InstID = symbol + "-USDT-SWAP"
 		entry.Exchange = "OKX"
 	}
-	native, errs := fetchAll(symbol)
+	native, errs := fetchAll(datasource, symbol)
+
+	// UTC-week cache for the 1w oscillator row (OKX only; Binance
+	// native 1w bars are already UTC-aligned). Refreshed from the
+	// native 1h bars just fetched; backfills while incomplete.
+	var weeklyWeeks []bar
+	weeklyComplete := false
+	if datasource == "okx-swap" {
+		if h1, ok := native["1h"]; ok {
+			if weeklyAsync {
+				// Serve mode: never block the snapshot on backfill;
+				// refresh in the background after the cycle.
+				weeklyWeeks, weeklyComplete = loadWeeklyCache(dir, symbol)
+				stashFresh1h(symbol, h1)
+			} else {
+				weeklyWeeks, weeklyComplete = refreshWeeklyCache(dir, symbol, h1)
+			}
+		}
+	}
+
 	lastErr := ""
 	for _, tf := range timeframes {
 		te := tfEntry{TF: tf.name, Status: "error", UpdatedAt: generatedAt}
-		var bars []bar
+		var bars []bar    // Fib / radius-keltner window
+		var oscBars []bar // full fetched history for the osc row
 		if tf.src != "" {
 			src, ok := native[tf.src]
 			if !ok {
@@ -839,19 +863,37 @@ func scanSymbol(symbol, generatedAt string) (symEntry, string) {
 				continue
 			}
 			bars = aggregateBars(src, tf.periodMs)
+			oscBars = bars
 		} else if err, bad := errs[tf.name]; bad {
 			te.Reason = err.Error()
 			lastErr = fmt.Sprintf("%s %s: %s", symbol, tf.name, te.Reason)
 			entry.Timeframes = append(entry.Timeframes, te)
 			continue
-		} else if tf.name == "15m" || tf.name == "1h" {
-			bars = native[tf.name]
-			if len(bars) > synthWindow {
-				bars = bars[len(bars)-synthWindow:]
-			}
 		} else {
+			oscBars = native[tf.name]
+			if len(oscBars) > oscWindow {
+				oscBars = oscBars[len(oscBars)-oscWindow:]
+			}
 			bars = native[tf.name]
+			if tf.name == "15m" || tf.name == "1h" {
+				if len(bars) > synthWindow {
+					bars = bars[len(bars)-synthWindow:]
+				}
+			}
 		}
+		if tf.name == "1w" && datasource == "okx-swap" {
+			// Only a complete cache may feed the 1w row; truncated
+			// history flips values (Python scanner rule).
+			if weeklyComplete && len(weeklyWeeks) > 0 {
+				oscBars = weeklyWeeks
+			} else {
+				oscBars = nil
+			}
+		}
+		// 白线·月湾 snapshot for every timeframe, framework or not,
+		// on the same bars the Fib sees (Python scanner parity).
+		te.RadiusKeltner = computeRadiusKeltner(bars)
+
 		fibBars := bars
 		if len(fibBars) > fibWindow {
 			fibBars = fibBars[len(fibBars)-fibWindow:]
@@ -870,20 +912,27 @@ func scanSymbol(symbol, generatedAt string) (symEntry, string) {
 		te.Levels = fib.Levels
 		te.Touched = detectTouches(fib)
 		te.SwingID = fib.SwingID
-		te.LevelsConfirmed = fib.Levels
-		te.TopConfirmed, te.BottomConfirmed = &fib.Top, &fib.Bottom
-		// live mode paused in lite: fields stay null, like the Python
-		// scanner writes for a paused mode.
-		sw := swingState(bars, fib, generatedAt)
-		if sw != nil {
-			sw.Symbol, sw.TF, sw.SwingID = symbol, tf.name, fib.SwingID
-		}
-		te.Swing = sw
-		te.SwingConfirmed = sw
 		if tf.name == "5m" {
 			p := fib.Price
 			entry.Price = &p
 			entry.PriceTime = fib.PriceTime
+		}
+		if cfg.Modes.Confirmed {
+			te.LevelsConfirmed = fib.Levels
+			te.TopConfirmed, te.BottomConfirmed = &fib.Top, &fib.Bottom
+			// live mode not implemented in lite: fields stay null,
+			// like the Python scanner writes for a paused mode.
+			sw := swingState(bars, fib, generatedAt)
+			if sw != nil {
+				sw.Symbol, sw.TF, sw.SwingID = symbol, tf.name, fib.SwingID
+				// 震荡波 | RSI 均线 | 资金流 status row, framework
+				// cards only, full fetched history (osc.go).
+				if oscBars != nil {
+					sw.OscStatus = computeOscStatus(oscBars)
+				}
+			}
+			te.Swing = sw
+			te.SwingConfirmed = sw
 		}
 		entry.Timeframes = append(entry.Timeframes, te)
 	}
@@ -901,25 +950,28 @@ func scanSymbol(symbol, generatedAt string) (symEntry, string) {
 	case anyErr:
 		entry.Status = "partial"
 	}
-	entry.Judgment = computeJudgment(entry.Timeframes)
-	entry.JudgmentConfirmed = entry.Judgment
+	if cfg.Modes.Confirmed {
+		entry.Judgment = computeJudgment(entry.Timeframes)
+		entry.JudgmentConfirmed = entry.Judgment
+	}
 	return entry, lastErr
 }
 
 func runCycle(dir string) error {
 	started := time.Now()
+	cfg := getConfig()
 	gen := time.Now().In(cst)
 	generatedAt := gen.Format("2006-01-02T15:04:05-07:00")
 
 	// Symbols in parallel too; each symbol fans out its own fetches.
-	entries := make([]symEntry, len(symbols))
-	errs := make([]string, len(symbols))
+	entries := make([]symEntry, len(cfg.Symbols))
+	errs := make([]string, len(cfg.Symbols))
 	var wg sync.WaitGroup
-	for i, sym := range symbols {
+	for i, sym := range cfg.Symbols {
 		wg.Add(1)
 		go func(i int, sym string) {
 			defer wg.Done()
-			entries[i], errs[i] = scanSymbol(sym, generatedAt)
+			entries[i], errs[i] = scanSymbol(dir, sym, generatedAt, cfg)
 		}(i, sym)
 	}
 	wg.Wait()
@@ -939,17 +991,17 @@ func runCycle(dir string) error {
 			snap.Scanner.LastError = &errCopy
 		}
 	}
-	snap.Watchlist = symbols
-	snap.Datasource.Source = datasource
+	snap.Watchlist = cfg.Symbols
+	snap.Datasource.Source = cfg.Datasource
 	snap.Datasource.Exchange = "Binance"
 	snap.Datasource.InstrumentType = "永续合约"
 	snap.Datasource.DisplayName = "Binance 永续合约"
-	if datasource == "okx-swap" {
+	if cfg.Datasource == "okx-swap" {
 		snap.Datasource.Exchange = "OKX"
 		snap.Datasource.DisplayName = "OKX 永续合约"
 	}
 	snap.Modes.Live = false
-	snap.Modes.Confirmed = true
+	snap.Modes.Confirmed = cfg.Modes.Confirmed
 	snap.Symbols = entries
 	snap.Opportunities = []any{}
 
@@ -964,11 +1016,21 @@ func runCycle(dir string) error {
 	if err := os.Rename(tmp, filepath.Join(dir, "dashboard_snapshot.json")); err != nil {
 		return err
 	}
-	fw := 0
+	publishSnapshot(data, generatedAt)
+	if weeklyAsync && cfg.Datasource == "okx-swap" {
+		go refreshWeeklyBackground(dir)
+	}
+	fw, oscRows, rkSnaps := 0, 0, 0
 	for _, e := range entries {
 		for _, te := range e.Timeframes {
 			if te.Swing != nil {
 				fw++
+				if te.Swing.OscStatus != nil {
+					oscRows++
+				}
+			}
+			if te.RadiusKeltner != nil {
+				rkSnaps++
 			}
 		}
 	}
@@ -976,29 +1038,48 @@ func runCycle(dir string) error {
 	if snap.Scanner.LastError != nil {
 		errStr = *snap.Scanner.LastError
 	}
-	fmt.Printf("%s cycle done in %.1fs: %d symbol(s), %d framework(s), error=%s\n",
-		generatedAt, time.Since(started).Seconds(), len(entries), fw, errStr)
+	fmt.Printf("%s cycle done in %.1fs: %d symbol(s), %d framework(s), "+
+		"osc_status %d row(s), radius_keltner %d snapshot(s), error=%s\n",
+		generatedAt, time.Since(started).Seconds(), len(entries), fw,
+		oscRows, rkSnaps, errStr)
 	return nil
 }
 
 func main() {
 	once := flag.Bool("once", false, "one cycle then exit")
-	loop := flag.Bool("loop", false, "repeat every 300s")
-	dir := flag.String("dir", ".", "directory for dashboard_snapshot.json")
+	loop := flag.Bool("loop", false, "repeat every 300s (no website)")
+	serve := flag.Bool("serve", false,
+		"built-in dashboard website + scanner loop")
+	port := flag.Int("port", 8080, "dashboard port (-serve)")
+	addr := flag.String("addr", "0.0.0.0",
+		"dashboard bind address (-serve); use 127.0.0.1 behind a tunnel")
+	dir := flag.String("dir", ".",
+		"directory for dashboard_snapshot.json / config.json / weekly cache")
 	ds := flag.String("datasource", os.Getenv("DATASOURCE"),
-		"binance-swap (default) or okx-swap; env DATASOURCE also works")
+		"binance-swap (default) or okx-swap; env DATASOURCE also works; "+
+			"overrides config.json")
 	flag.Parse()
-	if *ds != "" {
-		datasource = *ds
-	}
-	if datasource != "binance-swap" && datasource != "okx-swap" {
-		fmt.Fprintln(os.Stderr, "unknown datasource:", datasource,
-			"(want binance-swap or okx-swap)")
-		os.Exit(2)
-	}
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	loadConfig(*dir)
+	if *ds != "" {
+		if *ds != "binance-swap" && *ds != "okx-swap" {
+			fmt.Fprintln(os.Stderr, "unknown datasource:", *ds,
+				"(want binance-swap or okx-swap)")
+			os.Exit(2)
+		}
+		cfgMu.Lock()
+		cfg.Datasource = *ds
+		cfgMu.Unlock()
+	}
+	if *serve {
+		if err := serveDashboard(*dir, *addr, *port); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	for {
 		if err := runCycle(*dir); err != nil {
