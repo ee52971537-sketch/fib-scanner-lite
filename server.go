@@ -80,9 +80,25 @@ func loadConfig(dir string) {
 		cfg.Datasource = loaded.Datasource
 	}
 	if len(loaded.Symbols) > 0 {
-		cfg.Symbols = loaded.Symbols
+		valid := []string{}
+		seen := map[string]bool{}
+		for _, sym := range loaded.Symbols {
+			sym = strings.ToUpper(strings.TrimSpace(sym))
+			if coinRe.MatchString(sym) && !seen[sym] {
+				seen[sym] = true
+				valid = append(valid, sym)
+			}
+		}
+		if len(valid) > 0 {
+			cfg.Symbols = valid
+		}
 	}
-	cfg.Modes.Confirmed = loaded.Modes.Confirmed
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(data, &raw) == nil {
+		if _, ok := raw["modes"]; ok {
+			cfg.Modes.Confirmed = loaded.Modes.Confirmed
+		}
+	}
 	cfg.Modes.Live = false // live mode not implemented in lite
 }
 
@@ -165,6 +181,15 @@ func triggerScan(dir string) {
 	scanRunning = true
 	scanMu.Unlock()
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Fprintln(os.Stderr, "ERROR scan panic recovered:", r)
+				scanMu.Lock()
+				scanRunning = false
+				scanQueued = false
+				scanMu.Unlock()
+			}
+		}()
 		for {
 			if err := runCycle(dir); err != nil {
 				fmt.Fprintln(os.Stderr, "ERROR cycle aborted:", err)
