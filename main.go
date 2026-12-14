@@ -1,6 +1,8 @@
 // fib-scanner-lite: Liu's Fibonacci framework scanner, Go rewrite.
 //
-// Single static binary, stdlib only. Binance USDT perpetuals, confirmed
+// Single static binary, stdlib only. Binance or OKX USDT perpetuals
+// (DATASOURCE=okx-swap or -datasource okx-swap; default binance-swap),
+// confirmed
 // mode only (the mode Liu runs), 6 symbols, 11 timeframes, one cycle
 // every 5 minutes (--loop) or a single cycle (--once, for cron).
 // Writes dashboard_snapshot.json next to the binary (or -dir), in the
@@ -41,29 +43,36 @@ const (
 	synthWindow = 360 // synthesis source's own Fib window
 	pollSecs    = 300
 	klinesURL   = "https://fapi.binance.com/fapi/v1/klines"
+	okxURL      = "https://www.okx.com/api/v5/market/candles"
 )
+
+// datasource: "binance-swap" (default) or "okx-swap", set in main from
+// -datasource flag / DATASOURCE env. OKX is for hosts Binance geo-blocks
+// (e.g. EUserv DE); Binance for hosts OKX blocks (e.g. Switched FR).
+var datasource = "binance-swap"
 
 var symbols = []string{"BTC", "ETH", "NVDA", "SOL", "XAU", "TSLA"}
 
 type timeframe struct {
 	name     string
 	interval string // Binance interval; "" = synthesized
+	okxBar   string // OKX bar (case differs: 1H/1D/1W); "" = synthesized
 	periodMs int64
 	src      string // synthesis source tf
 }
 
 var timeframes = []timeframe{
-	{"5m", "5m", 5 * 60 * 1000, ""},
-	{"15m", "15m", 15 * 60 * 1000, ""},
-	{"30m", "30m", 30 * 60 * 1000, ""},
-	{"45m", "", 45 * 60 * 1000, "15m"},
-	{"1h", "1h", 60 * 60 * 1000, ""},
-	{"2h", "2h", 2 * 60 * 60 * 1000, ""},
-	{"3h", "", 3 * 60 * 60 * 1000, "1h"},
-	{"4h", "4h", 4 * 60 * 60 * 1000, ""},
-	{"1d", "1d", 24 * 60 * 60 * 1000, ""},
-	{"1w", "1w", 7 * 24 * 60 * 60 * 1000, ""},
-	{"1M", "1M", 30 * 24 * 60 * 60 * 1000, ""},
+	{"5m", "5m", "5m", 5 * 60 * 1000, ""},
+	{"15m", "15m", "15m", 15 * 60 * 1000, ""},
+	{"30m", "30m", "30m", 30 * 60 * 1000, ""},
+	{"45m", "", "", 45 * 60 * 1000, "15m"},
+	{"1h", "1h", "1H", 60 * 60 * 1000, ""},
+	{"2h", "2h", "2H", 2 * 60 * 60 * 1000, ""},
+	{"3h", "", "", 3 * 60 * 60 * 1000, "1h"},
+	{"4h", "4h", "4H", 4 * 60 * 60 * 1000, ""},
+	{"1d", "1d", "1D", 24 * 60 * 60 * 1000, ""},
+	{"1w", "1w", "1W", 7 * 24 * 60 * 60 * 1000, ""},
+	{"1M", "1M", "1M", 30 * 24 * 60 * 60 * 1000, ""},
 }
 
 var levelNames = []string{"78.6%", "61.8%", "50%", "38.2%", "23.6%"}
@@ -93,7 +102,14 @@ type bar struct {
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
 
-func fetchBars(symbol, interval string, limit int) ([]bar, error) {
+func fetchBars(symbol string, tf timeframe, limit int) ([]bar, error) {
+	if datasource == "okx-swap" {
+		return fetchOKXBars(symbol, tf, limit)
+	}
+	return fetchBinanceBars(symbol, tf.interval, limit)
+}
+
+func fetchBinanceBars(symbol, interval string, limit int) ([]bar, error) {
 	url := fmt.Sprintf("%s?symbol=%sUSDT&interval=%s&limit=%d",
 		klinesURL, symbol, interval, limit)
 	var lastErr error
@@ -142,6 +158,121 @@ func fetchBars(symbol, interval string, limit int) ([]bar, error) {
 	}
 	return nil, fmt.Errorf("Binance request failed for %sUSDT %s: %v",
 		symbol, interval, lastErr)
+}
+
+// OKX public candles: instId BTC-USDT-SWAP, rows newest-first string
+// arrays [ts,o,h,l,c,vol,...], max 300/page. Paginate backwards with
+// after=<oldest ts> (returns bars OLDER than ts; verified in scanner.py).
+// Rate limit is 20 req/2s per IP, so request starts are spaced 110ms
+// globally; a 50011/429 reply backs off and retries.
+var okxMu sync.Mutex
+var okxNext time.Time
+
+func okxThrottle() {
+	okxMu.Lock()
+	now := time.Now()
+	if okxNext.After(now) {
+		time.Sleep(okxNext.Sub(now))
+		now = time.Now()
+	}
+	okxNext = now.Add(110 * time.Millisecond)
+	okxMu.Unlock()
+}
+
+func fetchOKXPage(instID, okxBar string, after int64) ([]bar, error) {
+	url := fmt.Sprintf("%s?instId=%s&bar=%s&limit=300", okxURL, instID, okxBar)
+	if after > 0 {
+		url += fmt.Sprintf("&after=%d", after)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
+		}
+		okxThrottle()
+		req, _ := http.NewRequest("GET", url, nil)
+		req.Header.Set("User-Agent", "fib-scanner-lite/1.0")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var payload struct {
+			Code string     `json:"code"`
+			Msg  string     `json:"msg"`
+			Data [][]string `json:"data"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			lastErr = err
+			continue
+		}
+		if payload.Code == "50011" || resp.StatusCode == 429 {
+			lastErr = fmt.Errorf("rate limited")
+			continue
+		}
+		if payload.Code != "0" {
+			return nil, fmt.Errorf("OKX error for %s %s: code=%s msg=%s",
+				instID, okxBar, payload.Code, payload.Msg)
+		}
+		bars := make([]bar, 0, len(payload.Data))
+		for _, r := range payload.Data {
+			if len(r) < 6 {
+				continue
+			}
+			ts, err1 := strconv.ParseInt(r[0], 10, 64)
+			f := func(i int) float64 {
+				v, _ := strconv.ParseFloat(r[i], 64)
+				return v
+			}
+			if err1 != nil {
+				continue
+			}
+			bars = append(bars, bar{ts, f(1), f(2), f(3), f(4), f(5)})
+		}
+		sort.Slice(bars, func(i, j int) bool { return bars[i].TS < bars[j].TS })
+		return bars, nil
+	}
+	return nil, fmt.Errorf("OKX request failed for %s %s: %v", instID, okxBar, lastErr)
+}
+
+func fetchOKXBars(symbol string, tf timeframe, limit int) ([]bar, error) {
+	instID := symbol + "-USDT-SWAP"
+	bars, err := fetchOKXPage(instID, tf.okxBar, 0)
+	if err != nil {
+		return nil, err
+	}
+	for len(bars) < limit && len(bars) > 0 {
+		oldest := bars[0].TS
+		more, err := fetchOKXPage(instID, tf.okxBar, oldest)
+		if err != nil {
+			return nil, err
+		}
+		if len(more) == 0 || more[len(more)-1].TS >= oldest {
+			break
+		}
+		merged := map[int64]bar{}
+		for _, b := range more {
+			merged[b.TS] = b
+		}
+		for _, b := range bars {
+			merged[b.TS] = b
+		}
+		bars = bars[:0]
+		for _, b := range merged {
+			bars = append(bars, b)
+		}
+		sort.Slice(bars, func(i, j int) bool { return bars[i].TS < bars[j].TS })
+	}
+	if len(bars) > limit {
+		bars = bars[len(bars)-limit:]
+	}
+	return bars, nil
 }
 
 // aggregateBars: UTC-aligned aggregation, port of scanner.py aggregate_bars.
@@ -670,7 +801,7 @@ func fetchAll(symbol string) (map[string][]bar, map[string]error) {
 			if tf.name == "15m" || tf.name == "1h" {
 				limit = synthFetch
 			}
-			bars, err := fetchBars(symbol, tf.interval, limit)
+			bars, err := fetchBars(symbol, tf, limit)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -689,6 +820,10 @@ func scanSymbol(symbol, generatedAt string) (symEntry, string) {
 		Symbol: symbol, InstID: symbol + "USDT",
 		Exchange: "Binance", InstrumentType: "永续合约",
 		PriceTime: generatedAt,
+	}
+	if datasource == "okx-swap" {
+		entry.InstID = symbol + "-USDT-SWAP"
+		entry.Exchange = "OKX"
 	}
 	native, errs := fetchAll(symbol)
 	lastErr := ""
@@ -805,10 +940,14 @@ func runCycle(dir string) error {
 		}
 	}
 	snap.Watchlist = symbols
-	snap.Datasource.Source = "binance-swap"
+	snap.Datasource.Source = datasource
 	snap.Datasource.Exchange = "Binance"
 	snap.Datasource.InstrumentType = "永续合约"
 	snap.Datasource.DisplayName = "Binance 永续合约"
+	if datasource == "okx-swap" {
+		snap.Datasource.Exchange = "OKX"
+		snap.Datasource.DisplayName = "OKX 永续合约"
+	}
 	snap.Modes.Live = false
 	snap.Modes.Confirmed = true
 	snap.Symbols = entries
@@ -846,7 +985,17 @@ func main() {
 	once := flag.Bool("once", false, "one cycle then exit")
 	loop := flag.Bool("loop", false, "repeat every 300s")
 	dir := flag.String("dir", ".", "directory for dashboard_snapshot.json")
+	ds := flag.String("datasource", os.Getenv("DATASOURCE"),
+		"binance-swap (default) or okx-swap; env DATASOURCE also works")
 	flag.Parse()
+	if *ds != "" {
+		datasource = *ds
+	}
+	if datasource != "binance-swap" && datasource != "okx-swap" {
+		fmt.Fprintln(os.Stderr, "unknown datasource:", datasource,
+			"(want binance-swap or okx-swap)")
+		os.Exit(2)
+	}
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
