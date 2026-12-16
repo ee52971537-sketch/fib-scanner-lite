@@ -427,6 +427,10 @@ func basicAuth(next http.Handler) http.Handler {
 			http.Error(w, "missing X-Fib-Action", http.StatusForbidden)
 			return
 		}
+		if validAccessJWT(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		u, p, ok := r.BasicAuth()
 		if !ok ||
 			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
