@@ -1092,6 +1092,15 @@ func main() {
 		"binance-swap (default) or okx-swap; env DATASOURCE also works; "+
 			"overrides config.json")
 	flag.Parse()
+	// Railway (and similar PaaS) inject the listen port via $PORT;
+	// an explicit -port flag still wins.
+	if *port == 8080 {
+		if p := os.Getenv("PORT"); p != "" {
+			if n, err := strconv.Atoi(p); err == nil && n > 0 {
+				*port = n
+			}
+		}
+	}
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
