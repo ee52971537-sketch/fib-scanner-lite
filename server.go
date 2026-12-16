@@ -12,11 +12,15 @@ package main
 // live mode is not implemented in lite, snapshot always reports
 // live=false). Config persists to config.json in the data dir.
 //
-// WARNING: no authentication. Bind 127.0.0.1 (-addr) behind a tunnel
-// with access control (like the Solare setup), or accept that anyone
-// who can reach the port can change settings.
+// WARNING: authentication is opt-in via DASHBOARD_USER /
+// DASHBOARD_PASSWORD env (HTTP Basic Auth on every route). Without
+// them there is NO authentication: bind 127.0.0.1 (-addr) behind a
+// tunnel with access control (like the Solare setup), or accept that
+// anyone who can reach the port can change settings. On a public
+// domain (e.g. Railway) both env vars MUST be set.
 
 import (
+	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -399,6 +403,38 @@ func serveDashboard(dir, addr string, port int) error {
 	listen := fmt.Sprintf("%s:%d", addr, port)
 	fmt.Printf("dashboard serving on http://%s/fib.html (datasource=%s)\n",
 		listen, getConfig().Datasource)
-	srv := &http.Server{Addr: listen, Handler: mux}
+	srv := &http.Server{Addr: listen, Handler: basicAuth(mux)}
 	return srv.ListenAndServe()
+}
+
+// basicAuth wraps the mux with HTTP Basic Auth when both
+// DASHBOARD_USER and DASHBOARD_PASSWORD are set; otherwise it is a
+// pass-through (Solare localhost+tunnel setup). Protects fib.html,
+// snapshot, settings.php and refresh.php alike.
+func basicAuth(next http.Handler) http.Handler {
+	user := os.Getenv("DASHBOARD_USER")
+	pass := os.Getenv("DASHBOARD_PASSWORD")
+	if user == "" || pass == "" {
+		fmt.Fprintln(os.Stderr,
+			"WARNING: DASHBOARD_USER/PASSWORD unset, dashboard unauthenticated")
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// CSRF guard: state-changing GET endpoints require a custom
+		// header (fib.html sends it; cross-site <img> cannot).
+		if (r.URL.Path == "/settings.php" || r.URL.Path == "/refresh.php") &&
+			r.Header.Get("X-Fib-Action") != "1" {
+			http.Error(w, "missing X-Fib-Action", http.StatusForbidden)
+			return
+		}
+		u, p, ok := r.BasicAuth()
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="fib"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
