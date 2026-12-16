@@ -16,5 +16,4 @@ FROM scratch
 COPY --from=build /fib-scanner-lite /fib-scanner-lite
 # CA certs for Binance/OKX HTTPS (scratch has none)
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-VOLUME ["/data"]
 ENTRYPOINT ["/fib-scanner-lite", "-serve", "-addr", "0.0.0.0", "-dir", "/data"]
