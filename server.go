@@ -403,7 +403,21 @@ func serveDashboard(dir, addr string, port int) error {
 	listen := fmt.Sprintf("%s:%d", addr, port)
 	fmt.Printf("dashboard serving on http://%s/fib.html (datasource=%s)\n",
 		listen, getConfig().Datasource)
-	srv := &http.Server{Addr: listen, Handler: basicAuth(mux)}
+	handler := basicAuth(mux)
+	// Cloudflare Tunnel sidecar (entrypoint.sh runs cloudflared when
+	// TUNNEL_TOKEN is set): the tunnel's public hostname
+	// fib.hegel.xyz.ci points at localhost:25892, so also listen
+	// there when the PaaS port differs.
+	if os.Getenv("TUNNEL_TOKEN") != "" && port != 25892 {
+		go func() {
+			extra := &http.Server{Addr: "127.0.0.1:25892", Handler: handler}
+			fmt.Println("dashboard also serving on http://127.0.0.1:25892 (tunnel)")
+			if err := extra.ListenAndServe(); err != nil {
+				fmt.Fprintln(os.Stderr, "tunnel listener:", err)
+			}
+		}()
+	}
+	srv := &http.Server{Addr: listen, Handler: handler}
 	return srv.ListenAndServe()
 }
 
