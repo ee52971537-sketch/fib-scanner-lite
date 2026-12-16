@@ -529,7 +529,7 @@ function refreshLive() {
     .catch(function () { return null; })
     .then(function (snap) {
       lastGen = snap && snap.generated_at ? snap.generated_at : null;
-      return fetch("refresh.php", { cache: "no-store" })
+      return fetch("refresh.php", { cache: "no-store", headers: { "X-Fib-Action": "1" } })
         .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
         .catch(function () { return null; });
     })
@@ -588,7 +588,7 @@ function callSettings(params, doneMsg) {
   var q = Object.keys(params).map(function (k) {
     return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
   }).join("&");
-  fetch("settings.php?" + q, { cache: "no-store" })
+  fetch("settings.php?" + q, { cache: "no-store", headers: { "X-Fib-Action": "1" } })
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function (res) {
       if (!res || res.status !== "queued") {
